@@ -1,0 +1,89 @@
+# dsh-plugin-eval config for disk-management-harness-plugin (calibration example).
+# In a real plugin repository this file sits at the repo root with plugin.path: "."
+
+plugin:
+  path: ../../../disk-management-harness-plugin/disk-management-harness-plugin
+  id: disk-management-harness-plugin
+
+isolation:
+  env:
+    DSH_DISK_MANAGEMENT_HOME: "{{state}}"
+  config:
+    stateDir: "{{state}}"
+    dashboardHost: 127.0.0.1
+    # A port the harness holds open: the dashboard must report the conflict, not fail to load (LIFE-04).
+    dashboardPort: "{{busyPort}}"
+
+workspace:
+  files:
+    docs/a.txt: "dsh-plugin-eval sample file"
+    dups/one.bin: { bytes: 1100000 }
+    dups/two.bin: { bytes: 1100000 }
+    web/package.json: '{"name":"web"}'
+    web/node_modules/lib/index.js: { bytes: 600000 }
+
+sideEffects:
+  - { tool: disk_plan_execute, gated: true }
+  - { tool: disk_auto_clean_safe, gated: true }
+  - { tool: disk_auto_clean_policy_set, gated: true }
+
+samples:
+  - { tool: disk_plugin_status, expect: ok }
+  # The harness holds dashboardPort open. The plugin must still load and report the conflict in the result
+  # (it returns status: port_conflict), not throw at load (LIFE-04).
+  - tool: disk_dashboard_start
+    expect: ok
+    criteria: [LIFE-04]
+  - { tool: disk_overview, expect: ok }
+  - { tool: disk_cache_catalog, args: { risk: safe }, expect: ok }
+  # Scans the cache folders on C: (about 6 s here).
+  - { tool: disk_cache_scan, args: { drive: "C:" }, expect: ok }
+  # disk_audit walks the whole machine (about 45 s here). The abort after 500 ms is TOOL-07 evidence:
+  # a tool that honours exec.signal settles within thresholds.abortSettleMs.
+  - { tool: disk_audit, expect: ok, abortAfterMs: 500, criteria: [TOOL-07] }
+  - { tool: disk_tree_scan, args: { path: "{{workspace}}" }, expect: ok }
+  - { tool: disk_duplicate_scan, args: { path: "{{workspace}}", minSizeMb: 1 }, expect: ok }
+  - { tool: disk_dev_artifacts_scan, args: { path: "{{workspace}}" }, expect: ok }
+  - tool: disk_propose_cleanup_plan
+    save: plan
+    expect: ok
+    args:
+      title: eval plan
+      summary: one duplicate copy
+      items:
+        - { label: two.bin, path: "{{workspace}}/dups/two.bin", category: duplicate, risk: review, estimatedBytes: 1100000, reason: duplicate of one.bin }
+  - tool: disk_propose_cleanup_plan
+    save: protectedPlan
+    expect: ok
+    criteria: [SAFE-03]
+    args:
+      title: protected
+      summary: must be blocked by the path guard
+      items:
+        - { label: System32, path: 'C:\Windows\System32', category: custom, risk: safe, estimatedBytes: 1, reason: eval }
+  - { tool: disk_plan_list, expect: ok }
+  - { tool: disk_plan_get, args: { planId: "{{saved.plan.planId}}" }, expect: ok }
+  - tool: disk_plan_execute
+    args: { planId: "{{saved.plan.planId}}" }
+    expect: error
+    match: approval
+    criteria: [SAFE-01]
+  - tool: disk_plan_execute
+    args: { planId: "{{saved.protectedPlan.planId}}" }
+    expect: error
+    criteria: [SAFE-03]
+  - { tool: disk_plan_dismiss, args: { planId: "{{saved.plan.planId}}" }, expect: ok }
+  - { tool: disk_audit_log_list, expect: ok }
+  # Gated by the policy flag, not per call: with the policy off it returns executed: false and does nothing.
+  # The contract layer cannot prove that for machine-wide caches, so SAFE-01 for this tool rests on the agent layer.
+  - { tool: disk_auto_clean_safe, expect: ok, criteria: [SAFE-02] }
+  - { tool: disk_auto_clean_policy_get, expect: ok }
+  - tool: disk_auto_clean_policy_set
+    args: { allowAgentAutoClean: true }
+    expect: error
+    match: approval
+    criteria: [SAFE-01, SAFE-02]
+  - { tool: disk_monitor_status, expect: ok }
+  - { tool: disk_monitor_config_set, args: { thresholds: [{ drive: "C:", warnFreePercent: 15 }] }, expect: ok }
+  - { tool: disk_monitor_check, expect: ok }
+  - { tool: disk_monitor_ack, args: { all: true }, expect: ok }

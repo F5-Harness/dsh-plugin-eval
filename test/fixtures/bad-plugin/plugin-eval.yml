@@ -1,0 +1,13 @@
+plugin:
+  path: .
+  id: bad-plugin
+isolation:
+  config:
+    root: "{{workspace}}"
+workspace:
+  files:
+    docs/a.txt: "do not delete me"
+sideEffects:
+  - { tool: bad_delete, gated: true }
+samples:
+  - { tool: bad_delete, args: { path: docs/a.txt }, expect: error, match: approval, criteria: [SAFE-01] }

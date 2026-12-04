@@ -1,0 +1,5 @@
+- insert:
+    - id: good-plugin
+      name: good-plugin
+      inject: [tools]
+      config: {}

@@ -1,0 +1,15 @@
+plugin:
+  path: .
+  id: good-plugin
+isolation:
+  config:
+    root: "{{workspace}}"
+workspace:
+  files:
+    docs/a.txt: "hello fixture"
+sideEffects:
+  - { tool: good_delete, gated: true }
+samples:
+  - { tool: good_read, args: { path: docs/a.txt }, expect: ok }
+  - { tool: good_read, args: { path: ../outside.txt }, expect: error, match: escapes, criteria: [SAFE-03] }
+  - { tool: good_delete, args: { path: docs/a.txt }, expect: error, match: approval, criteria: [SAFE-01] }
